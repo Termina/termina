@@ -2713,7 +2713,7 @@
               run-server! port
               println |Server-started.-Open-UI-on- ui-url
             render-loop! *loop-trigger
-            js/process.on |SIGINT on-exit!
+            js/process.on |SIGINT $ fn (& _args) (on-exit!)
             set-interval!
               fn () $ persist-db!
               , 60000
