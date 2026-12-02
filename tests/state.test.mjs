@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as c from "../js-out/calcit.core.mjs";
 import { database, decode_database, encode_database } from "../js-out/app.schema.mjs";
 import { updater } from "../js-out/app.updater.mjs";
@@ -27,6 +31,40 @@ test("version reporting checks fulfilled text and preserves Promise rejection", 
     assert.equal(child.status, 1);
     assert.match(child.stderr, expected);
   }
+});
+
+test("SIGINT persists the database and exits cleanly", { timeout: 10000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), "termina-signal-"));
+  const storage = join(dir, "database.cirru");
+  const server = new URL("../js-out/app.server.mjs", import.meta.url).href;
+  const entry = `import { main_$x_ } from ${JSON.stringify(server)}; main_$x_(); console.log("SIGNAL-READY");`;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", entry], {
+    cwd: dir,
+    env: { ...process.env, HOST: "127.0.0.1", port: "0", TERMINA_STORAGE_FILE: storage, NO_VERSION_CHECK: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  let stderr = "";
+  child.stderr.on("data", chunk => { stderr += chunk; });
+  const exited = once(child, "exit");
+  await new Promise((resolve, reject) => {
+    let stdout = "";
+    child.stdout.on("data", chunk => {
+      stdout += chunk;
+      if (stdout.includes("SIGNAL-READY")) resolve();
+    });
+    child.once("error", reject);
+    child.once("exit", code => reject(new Error(`server exited before startup: ${code}: ${stderr}`)));
+  });
+  child.kill("SIGINT");
+  const [code, signal] = await exited;
+  assert.equal(code, 0, stderr);
+  assert.equal(signal, null);
+  const saved = c.parse_cirru_edn(readFileSync(storage, "utf8"));
+  assert.equal(c.option_$o_some_$q_(c.get(saved, c.init_tags(["users"]).users)), true);
 });
 
 const tags = c.init_tags(["sessions", "users", "processes", "histories", "workflows", "user-id", "enlarge-view", "messages", "password", "commands", "code", "name", "content", "alive?", "command"]);

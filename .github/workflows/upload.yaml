@@ -32,7 +32,7 @@ jobs:
         with:
           tools: calcit,caps
           deps-file: deps.cirru
-          caps-version: "0.1.1"
+          caps-version: "0.1.2"
       - name: Install dependencies and verify toolchain
         run: |
           set -euo pipefail
