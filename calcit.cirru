@@ -62,7 +62,7 @@
           :schema $ quote $ Fn schema/Op (-> Unit) (:features :io :state)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
-            if config/dev? $ load-console-formatter!
+            if config/dev? $ calcit.js/load-console-formatter!
             println "|Running mode:" $ if config/dev? |dev |release
             render-app!
             connect!
@@ -919,7 +919,7 @@
         'lower-case $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn lower-case (text)
             decode-map-as
-              to-calcit-data (.!toLowerCase text) true
+              calcit.js/to-calcit-data (.!toLowerCase text) true
               , 'String
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
@@ -1288,9 +1288,9 @@
         'find-urls $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn find-urls (text)
             let
-                matched $ .!match text $ new js/RegExp |https?://\S+ |g
+                matched $ .!match text $ calcit.js/new js/RegExp |https?://\S+ |g
               if (js-nullish? matched) ([])
-                decode-map-as (to-calcit-data matched) (List String)
+                decode-map-as (calcit.js/to-calcit-data matched) (List String)
           :examples $ []
           :ffi $ {} (:backend :js) (:target :browser)
           :schema $ quote $ Fn String
@@ -1599,8 +1599,8 @@
         'hide-thread-info $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn hide-thread-info (text)
             decode-map-as
-              to-calcit-data
-                .!replace text (new js/RegExp |^[\d\s\:\-\.\+]+\s+\[[\w\d\s\:\,]+\]\s?) |
+              calcit.js/to-calcit-data
+                .!replace text (calcit.js/new js/RegExp |^[\d\s\:\-\.\+]+\s+\[[\w\d\s\:\,]+\]\s?) |
                 , true
               , 'String
           :examples $ []
@@ -2145,9 +2145,9 @@
                       :command proc-name args envs
                       let
                           p $ js-cast
-                            cp/spawn proc-name (to-js-data args)
+                            cp/spawn proc-name (calcit.js/to-js-data args)
                               js-object (:cwd cwd)
-                                :env $ to-js-data envs
+                                :env $ calcit.js/to-js-data envs
                                 :detached true
                             , 'app.manager/ProcessHost
                         .unref p
@@ -2235,7 +2235,7 @@
           :code $ quote $ defn parse-command (command)
             let
                 tokens $ decode-map-as
-                  to-calcit-data $ string-argv command
+                  calcit.js/to-calcit-data $ string-argv command
                   List String
                 env-chunks $ loop
                     remaining tokens
@@ -2319,7 +2319,7 @@
           :code $ quote $ defn report-version! (version-promise version)
             .then! version-promise $ fn (raw-version)
               let
-                  npm-version $ decode-map-as (to-calcit-data raw-version true) 'String
+                  npm-version $ decode-map-as (calcit.js/to-calcit-data raw-version true) 'String
                 if (= npm-version version) (println |Running-latest-version version)
                   println $ str |New-version- npm-version |-available,-current-one-is- version |.-Please-upgrade!\n\nyarn-global-add-termina\n
             , &unit
@@ -2651,9 +2651,9 @@
           :code $ quote $ defn check-version! ()
             let
                 pkg $ decode-map-as
-                  to-calcit-data $ js/JSON.parse $ fs/readFileSync
+                  calcit.js/to-calcit-data $ js/JSON.parse $ fs/readFileSync
                     path/join
-                      fileURLToPath $ new js/URL |. js/import.meta.url
+                      fileURLToPath $ calcit.js/new js/URL |. js/import.meta.url
                       , |../package.json
                   Map String Dynamic
                 version $ decode-map-as
@@ -3257,7 +3257,7 @@
         'hash-password $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn hash-password (password)
             decode-map-as
-              to-calcit-data $ md5 password
+              calcit.js/to-calcit-data $ md5 password
               , 'String
           :examples $ []
           :schema $ quote $ Fn String (-> String) (:features :js-ffi)
