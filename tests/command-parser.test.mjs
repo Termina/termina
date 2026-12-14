@@ -4,9 +4,12 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as c from "../js-out/calcit.core.mjs";
+import * as rt from "../js-out/$runtime.mjs";
 import { parse_command, read_string_field, read_bool_field_or, create_process_$x_, _$s_registry } from "../js-out/app.manager.mjs";
-import { database, encode_database, op_to_wire } from "../js-out/app.schema.mjs";
+import { Op, database, encode_database, op_to_wire } from "../js-out/app.schema.mjs";
 import { updater } from "../js-out/app.updater.mjs";
+const mapAssoc = (m, k, v) => rt.$mapAssoc(m, k, v);
+const tagName = t => (typeof t === "symbol" ? t.description.slice(1) : t?.value);
 
 test("only leading assignments are environment and values retain equals signs", () => {
   const cases = [
@@ -40,20 +43,24 @@ test("spawn and exec preserve synthetic stdout/stderr and completion", { timeout
   const command = `TERMINA_SYNTHETIC=:合成 ${JSON.stringify(process.execPath)} -e ${JSON.stringify(source)}`;
   const forward = "process.stdin.on('data', chunk => process.stdout.write(chunk));";
   for (const input of [command, `${command} | ${JSON.stringify(process.execPath)} -e ${JSON.stringify(forward)}`]) {
-    const data = c.assoc(c.assoc(c.parse_cirru_edn("{}"), tags.command, input), tags.cwd, process.cwd());
+    const data = mapAssoc(mapAssoc(c.parse_cirru_edn("{}"), tags.command, input), tags.cwd, process.cwd());
     const events = [];
     t.after(() => {
       const created = events.find(event => event.kind === "process/create");
       if (!created) return;
       const pid = c.option_$o_unwrap(c.get(created.payload, tags.pid));
-      const child = c.get(c._$n_atom_$o_deref(_$s_registry), pid);
+      const child = c.get(_$s_registry.value, pid);
       if (c.option_$o_some_$q_(child)) c.option_$o_unwrap(child).kill("SIGTERM");
     });
     await new Promise(resolve => {
+      const keepAlive = setTimeout(() => {}, 5000);
       create_process_$x_(data, (operation, sid) => {
-        const kind = c._$n_enum_$o_nth(operation, 0).value;
-        events.push({ kind, payload: c._$n_enum_$o_nth(op_to_wire(operation), 1), sid });
-        if (["process/stdout", "process/stderr", "process/finish"].every(expected => events.some(event => event.kind === expected))) resolve();
+        const kind = operation.tag;
+        events.push({ kind, payload: c.listToArray(op_to_wire(operation))[1], sid });
+        if (["process/stdout", "process/stderr", "process/finish"].every(expected => events.some(event => event.kind === expected))) {
+          clearTimeout(keepAlive);
+          resolve();
+        }
         return;
       }, "synthetic-session");
     });
@@ -69,19 +76,21 @@ test("spawn and exec preserve synthetic stdout/stderr and completion", { timeout
 test("missing program reports a session message without registering an absent PID", { timeout: 5000 }, async () => {
   const tags = c.init_tags(["command", "cwd", "jump?", "enlarge?", "sessions", "messages", "text"]);
   const missing = join(tmpdir(), `termina031-missing-${randomUUID()}`, "program");
-  const data = c.assoc(c.assoc(c.parse_cirru_edn('{} (:jump? true) (:enlarge? true)'), tags.command, JSON.stringify(missing)), tags.cwd, process.cwd());
-  const registry = c._$n_atom_$o_deref(_$s_registry);
+  const data = mapAssoc(mapAssoc(c.parse_cirru_edn('{} (:jump? true) (:enlarge? true)'), tags.command, JSON.stringify(missing)), tags.cwd, process.cwd());
+  const registry = _$s_registry.value;
   const events = [];
-  let state = updater(database, c.parse_cirru_edn(":: :session/connect"), "failure-session", "connect", 1000);
+  let state = updater(database, { __enum: "app.schema/Op", tag: "session/connect", fields: [] }, "failure-session", "connect", 1000);
   await new Promise(resolve => {
+    const keepAlive = setTimeout(() => {}, 5000);
     create_process_$x_(data, (operation, sid) => {
-      events.push(c._$n_enum_$o_nth(operation, 0).value);
+      events.push(operation.tag);
       state = updater(state, operation, sid, "start-failure", 1001);
+      clearTimeout(keepAlive);
       resolve();
     }, "failure-session");
   });
   assert.deepEqual(events, ["session/add-message"]);
-  assert.ok(c._$n__$e_(registry, c._$n_atom_$o_deref(_$s_registry)));
+  assert.ok(c._$n__$e_(registry, _$s_registry.value));
   const read = (value, key) => c.option_$o_unwrap(c.get(value, tags[key] ?? key));
   const message = read(read(read(read(encode_database(state), "sessions"), "failure-session"), "messages"), "start-failure");
   assert.match(read(message, "text"), /Unable to start command:.*ENOENT/);

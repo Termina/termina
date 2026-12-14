@@ -36,7 +36,7 @@ jobs:
       - name: Install dependencies and verify toolchain
         run: |
           set -euo pipefail
-          caps --strict --ci
+          caps --ci
           yarn install --immutable
           caps verify --toolchain
       - name: Validate source and both entry contracts

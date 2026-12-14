@@ -3,6 +3,7 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as c from '../out-page/calcit.core.mjs';
+import * as rt from '../out-page/$runtime.mjs';
 import { comp_command_button, comp_command_editor, comp_command_row } from '../out-page/app.comp.command.mjs';
 import { comp_process, find_urls } from '../out-page/app.comp.process.mjs';
 import { comp_process_detail, hide_thread_info } from '../out-page/app.comp.process-detail.mjs';
@@ -13,8 +14,8 @@ import { comp_history, format_date_time } from '../out-page/app.comp.history.mjs
 import dayjs from 'dayjs';
 import { comp_workflow_container, comp_workflow_editor } from '../out-page/app.comp.workflow.mjs';
 import { comp_container, decode_view } from '../out-page/app.comp.container.mjs';
-import { Op, decode_changes, op_to_wire } from '../out-page/app.schema.mjs';
-import { patch_twig } from '../out-page/recollect.patch.mjs';
+import { Op, data__GT_twig_val, decode_changes, op_to_wire, twig_val__GT_data } from '../out-page/app.schema.mjs';
+import { TwigVal, parse_twig_val, patch_twig_val } from '../out-page/recollect.edn-diff.mjs';
 import { websocket_url, clear_current_route_$x_ } from '../out-page/app.util.mjs';
 import { event__GT_edn } from '../out-page/respo.util.format.mjs';
 
@@ -22,36 +23,44 @@ const tags = c.init_tags(['tree', 'children', 'node', 'key', 'name', 'attrs', 'e
 const read = (value, key) => c.option_$o_unwrap(c.get(value, tags[key]));
 const part = (value, index) => c._$n_enum_$o_nth(value, index);
 const parse = c.parse_cirru_edn;
+const mapAssoc = (m, k, v) => rt.$mapAssoc(m, k, v);
+const tagName = t => (typeof t === 'symbol' ? t.description.slice(1) : t?.value);
 
 test('clear shortcut operations retain wire payloads and omit absent process IDs', () => {
   for (const [input, expected] of [
     [`{}
   :router $ {} (:name :home)
-  :session $ {}`, [':: :process/clear nil']],
+  :session $ {}`, [['process/clear', null]]],
     [`{}
   :router $ {} (:name :home)
-  :session $ {} (:enlarge-view nil)`, [':: :process/clear nil']],
+  :session $ {} (:enlarge-view nil)`, [['process/clear', null]]],
     [`{}
   :router $ {} (:name :home)
-  :session $ {} (:enlarge-view false)`, [':: :process/clear nil']],
+  :session $ {} (:enlarge-view false)`, [['process/clear', null]]],
     [`{}
   :router $ {} (:name :home)
-  :session $ {} (:enlarge-view 0)`, [':: :process/clear nil', ':: :process/shorten-content 0']],
+  :session $ {} (:enlarge-view 0)`, [['process/clear', null], ['process/shorten-content', 0]]],
     [`{}
-  :router $ {} (:name :history)`, [':: :process/clear-history nil']],
+  :router $ {} (:name :history)`, [['process/clear-history', null]]],
     [`{}
   :router $ {} (:name :process)
-    :params $ {} (:id 0)`, [':: :process/shorten-content 0']],
+    :params $ {} (:id 0)`, [['process/shorten-content', 0]]],
     [`{}
   :router $ {} (:name :process)`, []],
   ]) {
     const calls = [];
     assert.equal(clear_current_route_$x_(parse(input), operation => { calls.push(operation); }), undefined);
     assert.equal(calls.length, expected.length);
-    expected.forEach((operation, index) => {
-      assert.equal(c.option_$o_unwrap(c.enum_definition(calls[index])), Op);
-      if (operation.endsWith(' nil')) assert.equal(calls[index].extra.length, 0);
-      assert.equal(c.format_cirru_edn(op_to_wire(calls[index])), c.format_cirru_edn(parse(operation)));
+    expected.forEach(([tag, payload], index) => {
+      assert.equal(calls[index].__enum, 'app.schema/Op');
+      const wire = c.listToArray(op_to_wire(calls[index]));
+      assert.equal(tagName(wire[0]), tag);
+      if (payload === null) {
+        assert.equal(calls[index].fields.length, 0);
+        assert.equal(c.option_$o_none_$q_(wire[1]), true);
+      } else {
+        assert.equal(wire[1], payload);
+      }
     });
   }
 });
@@ -70,7 +79,7 @@ function elements(component) {
   const found = [];
   function visit(node) {
     const value = part(node, 1);
-    if (value.fields.some(tag => tag.value === 'tree')) {
+    if (value.__struct === 'respo.schema/Component') {
       visit(c.option_$o_unwrap(read(value, 'tree')));
       return;
     }
@@ -83,8 +92,8 @@ function elements(component) {
   visit(c.option_$o_unwrap(read(component, 'tree')));
   return found;
 }
-const values = nodes => nodes.map(node => c.listToArray(read(node, 'attrs')).map(c.listToArray).find(([key]) => key.value === 'value')[1]);
-const attr = (node, name) => c.listToArray(read(node, 'attrs')).map(c.listToArray).find(([key]) => key.value === name)?.[1];
+const values = nodes => nodes.map(node => c.listToArray(read(node, 'attrs')).map(c.listToArray).find(([key]) => tagName(key) === 'value')[1]);
+const attr = (node, name) => c.listToArray(read(node, 'attrs')).map(c.listToArray).find(([key]) => tagName(key) === name)?.[1];
 
 test('login preserves defaults and existing input values', () => {
   for (const [source, expected] of [
@@ -122,7 +131,7 @@ test('workflow button preserves command paths and dispatches one Enum without ru
   const calls = [];
   read(read(button, 'event'), 'click')(parse('{}'), (...args) => calls.push(args));
   assert.equal(calls.length, 2);
-  assert.ok(calls.every(args => args.length === 1 && part(args[0], 0).value === 'effect/run'));
+  assert.ok(calls.every(args => args.length === 1 && tagName(part(args[0], 0)) === 'effect/run'));
   assert.deepEqual(calls.map(([op]) => [read(part(op, 1), 'command'), read(part(op, 1), 'cwd')]).sort(), [
     ['never-run-one', '/synthetic/one'], ['never-run-two', '/synthetic/two'],
   ]);
@@ -139,7 +148,7 @@ test('command editor preserves legacy draft values, edits each field and submits
   const calls = [], submissions = [];
   const dispatch = (...args) => calls.push(args);
   const nodes = elements(comp_command_editor(states, parse(':: :none'), (...args) => submissions.push(args)));
-  const inputs = nodes.filter(node => read(node, 'name').value === 'input');
+  const inputs = nodes.filter(node => tagName(read(node, 'name')) === 'input');
   assert.deepEqual(values(inputs), ['合成🐈', 'never-run', './sandbox']);
   for (const [index, field] of ['title', 'code', 'path'].entries()) {
     const event = index === 0
@@ -148,36 +157,36 @@ test('command editor preserves legacy draft values, edits each field and submits
     read(read(inputs[index], 'event'), 'input')(event, dispatch);
     const args = calls.at(-1);
     assert.equal(args.length, 1);
-    assert.equal(part(args[0], 0).value, 'states');
+    assert.equal(tagName(part(args[0], 0)), 'states');
     assert.ok(c._$n__$e_(part(args[0], 1), cursor));
     assert.equal(read(part(args[0], 2), field), '更新🌱');
   }
-  const submit = nodes.find(node => read(node, 'name').value === 'button');
+  const submit = nodes.find(node => tagName(read(node, 'name')) === 'button');
   read(read(submit, 'event'), 'click')(parse('{}'), dispatch);
   assert.equal(submissions.length, 1);
   assert.equal(submissions[0].length, 2);
   assert.ok(c._$n__$e_(submissions[0][0], state));
   assert.equal(submissions[0][1], dispatch);
-  assert.equal(part(calls.at(-1)[0], 2), null);
+  assert.equal(c.option_$o_none_$q_(part(calls.at(-1)[0], 2)), true);
 });
 
 test('editing a workflow command dispatches the original payload and closes the modal with dispatch', () => {
   const states = parse('{} (:cursor $ [] :commands |c1) (:data $ {} (:pop? true))');
   const command = parse('{} (:id |c1) (:title |合成) (:code |never-run) (:path |./sandbox)');
   const nodes = elements(comp_command_row(states, command, 'w1'));
-  const submit = nodes.find(node => read(node, 'name').value === 'button');
+  const submit = nodes.find(node => tagName(read(node, 'name')) === 'button');
   assert.ok(submit);
   const calls = [];
   read(read(submit, 'event'), 'click')(parse('{}'), (...args) => calls.push(args));
   assert.equal(calls.length, 3);
   assert.ok(calls.every(args => args.length === 1));
-  assert.equal(part(calls[0][0], 0).value, 'workflow/edit-command');
+  assert.equal(tagName(part(calls[0][0], 0)), 'workflow/edit-command');
   const [workflowId, commandId, draft] = c.listToArray(part(calls[0][0], 1));
   assert.equal(workflowId, 'w1');
   assert.equal(commandId, 'c1');
   assert.equal(read(draft, 'code'), 'never-run');
   assert.ok(c._$n__$e_(part(calls[1][0], 2), parse('{} (:pop? false)')));
-  assert.equal(part(calls[2][0], 2), null);
+  assert.equal(c.option_$o_none_$q_(part(calls[2][0], 2)), true);
 });
 
 const processFixture = () => parse(`{}
@@ -200,7 +209,7 @@ test('process summary keeps legacy title fallback and numeric PID in single-Enum
   read(read(enlarge, 'event'), 'click')(parse('{}'), (...args) => calls.push(args));
   assert.equal(calls.length, 1);
   assert.equal(calls[0].length, 1);
-  assert.equal(part(calls[0][0], 0).value, 'session/enlarge');
+  assert.equal(tagName(part(calls[0][0], 0)), 'session/enlarge');
   assert.equal(part(calls[0][0], 1), 42);
 });
 
@@ -210,7 +219,7 @@ test('log HTTP links are matched and rendered without fetching them', () => {
   assert.deepEqual(c.listToArray(find_urls(text)), expected);
   assert.deepEqual(c.listToArray(find_urls('普通日志🐈')), []);
   const content = parse(`[] $ {} (:type :stdout) (:data "|${text}")`);
-  const process = c.assoc(processFixture(), c.init_tags(['content']).content, content);
+  const process = mapAssoc(processFixture(), c.init_tags(['content']).content, content);
   const links = elements(comp_process(process)).map(node => attr(node, 'href')).filter(value => value !== undefined);
   assert.deepEqual(links, expected);
 });
@@ -225,18 +234,18 @@ test('log detail preserves duplicate lines with distinct keys and restores typed
     const optional = read(child, 'node');
     if (!c.option_$o_some_$q_(optional)) return false;
     const value = part(c.option_$o_unwrap(optional), 1);
-    return value.fields.some(tag => tag.value === 'attrs') && attr(value, 'inner-text') === '重复日志';
+    return value.__struct === 'respo.schema/Element' && attr(value, 'inner-text') === '重复日志';
   }).map(child => read(child, 'key'));
   assert.deepEqual(repeatedKeys, [0, 1]);
-  const filter = nodes.find(node => read(node, 'name').value === 'input' && attr(node, 'value') === '');
+  const filter = nodes.find(node => tagName(read(node, 'name')) === 'input' && attr(node, 'value') === '');
   const calls = [];
   read(read(filter, 'event'), 'input')(parse('{} (:value |重复)'), (...args) => calls.push(args));
   assert.equal(calls.length, 1);
   assert.equal(calls[0].length, 1);
   const operation = calls[0][0];
-  assert.equal(part(operation, 0).value, 'states');
+  assert.equal(tagName(part(operation, 0)), 'states');
   assert.ok(c._$n__$e_(part(operation, 1), parse('[] :detail 42')));
-  const updated = c.assoc(states, c.init_tags(['data']).data, part(operation, 2));
+  const updated = mapAssoc(states, c.init_tags(['data']).data, part(operation, 2));
   const filtered = elements(comp_process_detail(updated, process));
   assert.equal(filtered.filter(node => attr(node, 'inner-text') === '重复日志').length, 2);
   assert.equal(filtered.filter(node => attr(node, 'inner-text') === 'other').length, 0);
@@ -248,7 +257,7 @@ test('profile renders typed member names and encodes payload-free logout for the
   assert.ok(texts.includes('Hello! 合成🐈'));
   assert.ok(texts.includes('甲'));
   assert.ok(texts.includes('乙'));
-  const logout = nodes.find(node => read(node, 'name').value === 'button' &&
+  const logout = nodes.find(node => tagName(read(node, 'name')) === 'button' &&
     c.listToArray(read(node, 'children')).some(child => {
       const text = read(child, 'node');
       return c.option_$o_some_$q_(text) && attr(part(c.option_$o_unwrap(text), 1), 'inner-text') === 'Log out';
@@ -257,9 +266,11 @@ test('profile renders typed member names and encodes payload-free logout for the
   const calls = [];
   read(read(logout, 'event'), 'click')(parse('{}'), operation => calls.push(operation));
   assert.equal(calls.length, 1);
-  assert.equal(c.option_$o_unwrap(c.enum_definition(calls[0])), Op);
-  assert.equal(calls[0].extra.length, 0);
-  assert.ok(c._$n__$e_(op_to_wire(calls[0]), parse(':: :user/log-out nil')));
+  assert.equal(calls[0].__enum, 'app.schema/Op');
+  assert.equal(calls[0].fields.length, 0);
+  const wire = c.listToArray(op_to_wire(calls[0]));
+  assert.equal(tagName(wire[0]), 'user/log-out');
+  assert.equal(c.option_$o_none_$q_(wire[1]), true);
 });
 
 test('String FFI boundaries retain colon-prefixed text, Unicode and the original local date format', () => {
@@ -290,7 +301,9 @@ test('nonempty history renders its actual fields and clear retains the existing 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].length, 1);
   assert.ok(c._$n__$e_(calls[0][0], parse(':: :process/clear-history')));
-  assert.ok(c._$n__$e_(op_to_wire(calls[0][0]), parse(':: :process/clear-history nil')));
+  const wire = c.listToArray(op_to_wire(calls[0][0]));
+  assert.equal(tagName(wire[0]), 'process/clear-history');
+  assert.equal(c.option_$o_none_$q_(wire[1]), true);
 });
 
 function workflowsFixture() {
@@ -303,10 +316,10 @@ test('home handles legacy absent enlargement, preserves process ordering and fil
   const extraTags = c.init_tags(['processes', 'workflows', 'enlarge-view', 'data']);
   let processes = parse('{}');
   for (const [pid, alive, time] of [[1, true, 100], [2, true, 200], [3, false, 300], [4, false, 50]]) {
-    processes = c.assoc(processes, pid, parse(`{} (:pid ${pid}) (:title |P${pid}) (:command |never-run) (:cwd |/synthetic) (:alive? ${alive}) (:started-at ${time}) (:content $ [])`));
+    processes = mapAssoc(processes, pid, parse(`{} (:pid ${pid}) (:title |P${pid}) (:command |never-run) (:cwd |/synthetic) (:alive? ${alive}) (:started-at ${time}) (:content $ [])`));
   }
-  let router = c.assoc(parse('{} (:enlarge-view nil)'), extraTags.processes, processes);
-  router = c.assoc(router, extraTags.workflows, workflowsFixture());
+  let router = mapAssoc(parse('{} (:enlarge-view nil)'), extraTags.processes, processes);
+  router = mapAssoc(router, extraTags.workflows, workflowsFixture());
   const states = parse('{} (:cursor $ [] :home) (:data nil)');
   const enlargePids = nodes => nodes.filter(node => attr(node, 'inner-text') === 'Enlarge').map(node => {
     const calls = [];
@@ -317,14 +330,14 @@ test('home handles legacy absent enlargement, preserves process ordering and fil
   });
   const initial = elements(comp_home(states, router));
   assert.deepEqual(enlargePids(initial), [1, 2, 3, 4]);
-  assert.deepEqual(enlargePids(elements(comp_home(states, c.assoc(router, extraTags['enlarge-view'], false)))), [1, 2, 3, 4]);
-  assert.deepEqual(enlargePids(elements(comp_home(states, c.assoc(router, extraTags['enlarge-view'], 2)))), [1, 3, 4]);
+  assert.deepEqual(enlargePids(elements(comp_home(states, mapAssoc(router, extraTags['enlarge-view'], false)))), [1, 2, 3, 4]);
+  assert.deepEqual(enlargePids(elements(comp_home(states, mapAssoc(router, extraTags['enlarge-view'], 2)))), [1, 3, 4]);
   assert.deepEqual(initial.map(node => attr(node, 'inner-text')).filter(text => text === 'Alpha' || text === 'Beta'), ['Alpha', 'Beta']);
-  const query = initial.find(node => read(node, 'name').value === 'input' && attr(node, 'placeholder') === 'filter...');
+  const query = initial.find(node => tagName(read(node, 'name')) === 'input' && attr(node, 'placeholder') === 'filter...');
   const calls = [];
   read(read(query, 'event'), 'input')(parse('{} (:value |alp)'), (...args) => calls.push(args));
   assert.equal(calls[0].length, 1);
-  const updated = c.assoc(states, extraTags.data, part(calls[0][0], 2));
+  const updated = mapAssoc(states, extraTags.data, part(calls[0][0], 2));
   const filtered = elements(comp_home(updated, router)).map(node => attr(node, 'inner-text'));
   assert.ok(filtered.includes('Alpha'));
   assert.ok(!filtered.includes('Beta'));
@@ -339,14 +352,14 @@ test('workflow list restores a nil focus, then preserves typed selection across 
     const optional = read(child, 'node');
     if (!c.option_$o_some_$q_(optional)) return false;
     const value = part(c.option_$o_unwrap(optional), 1);
-    return value.fields.some(tag => tag.value === 'attrs') && attr(value, 'inner-text') === 'Alpha';
+    return value.__struct === 'respo.schema/Element' && attr(value, 'inner-text') === 'Alpha';
   }));
   assert.ok(entry);
   const calls = [];
   read(read(entry, 'event'), 'click')(parse('{}'), (...args) => calls.push(args));
   assert.equal(calls.length, 1);
   assert.equal(calls[0].length, 1);
-  const updated = c.assoc(states, c.init_tags(['data']).data, part(calls[0][0], 2));
+  const updated = mapAssoc(states, c.init_tags(['data']).data, part(calls[0][0], 2));
   assert.ok(elements(comp_workflow_container(updated, workflows)).some(node => attr(node, 'inner-text') === 'Commands'));
 });
 
@@ -356,9 +369,9 @@ test('workflow editor preserves create/edit payloads and calls close with dispat
     const calls = [], closes = [];
     const dispatch = (...args) => calls.push(args);
     const nodes = elements(comp_workflow_editor(states, base, (...args) => closes.push(args)));
-    const submit = nodes.find(node => read(node, 'name').value === 'button');
+    const submit = nodes.find(node => tagName(read(node, 'name')) === 'button');
     read(read(submit, 'event'), 'click')(parse('{}'), dispatch);
-    assert.equal(part(calls[0][0], 0).value, expectedTag);
+    assert.equal(tagName(part(calls[0][0], 0)), expectedTag);
     assert.ok(calls.every(args => args.length === 1));
     const payload = part(calls[0][0], 1);
     const fieldTags = c.init_tags(['name', 'base-dir', 'id']);
@@ -377,27 +390,31 @@ function storeFixture(route, loggedIn = true) {
     |s2 $ {} (:user-id nil)
   :processes $ {}
   :histories $ []`);
-  raw = c.assoc(raw, c.init_tags(['workflows']).workflows, workflowsFixture());
-  if (route === 'history') raw = c.assoc(raw, c.init_tags(['histories']).histories, historyFixture());
-  if (route === 'process') raw = c.assoc(raw, c.init_tags(['processes']).processes,
+  raw = mapAssoc(raw, c.init_tags(['workflows']).workflows, workflowsFixture());
+  if (route === 'history') raw = mapAssoc(raw, c.init_tags(['histories']).histories, historyFixture());
+  if (route === 'process') raw = mapAssoc(raw, c.init_tags(['processes']).processes,
     parse('{} $ 7 $ {} (:pid 7) (:title |合成进程) (:content $ [] |仅服务端日志)'));
   const session = parse(`{} (:user-id ${loggedIn ? '|u1' : 'nil'}) (:messages $ {}) (:enlarge-view nil)
   :router $ {} (:name :${route}) (:params $ {} (:id 42))`);
   const fieldTags = c.init_tags(['db', 'session']);
-  const input = c.assoc(c.assoc(parse('{}'), fieldTags.db, raw), fieldTags.session, session);
+  const input = mapAssoc(mapAssoc(parse('{}'), fieldTags.db, raw), fieldTags.session, session);
   const script = `
     import * as c from './js-out/calcit.core.mjs';
-    import { decode_database } from './js-out/app.schema.mjs';
+    import * as rt from './js-out/$runtime.mjs';
+    import { decode_database, data__GT_twig_val, normalize_data } from './js-out/app.schema.mjs';
     import { twig_container } from './js-out/app.twig.container.mjs';
-    import { diff_twig } from './js-out/recollect.diff.mjs';
-    const tags = c.init_tags(['db', 'session']);
+    import { diff_twig_val, format_patch_frame, format_twig_val } from './js-out/recollect.edn-diff.mjs';
+    const tags = c.init_tags(['db', 'session', 'histories']);
     const fixture = c.parse_cirru_edn(process.argv[1]);
     const db = decode_database(c.option_$o_unwrap(c.get(fixture, tags.db)));
-    const session = c.option_$o_unwrap(c.get(fixture, tags.session));
+    const session = normalize_data(c.option_$o_unwrap(c.get(fixture, tags.session)));
     const store = twig_container(db, session, 0);
-    const old = c.assoc(store, c.init_tags(['histories']).histories, c.parse_cirru_edn('[] |old'));
-    const options = c.parse_cirru_edn('{} (:key :id)');
-    console.log(c.format_cirru_edn(c._$L_(store, diff_twig(null, store, options), old, diff_twig(old, store, options))));
+    const storeTwig = data__GT_twig_val(store);
+    const old = rt.$mapAssoc(store, tags.histories, c.parse_cirru_edn('[] |old'));
+    const oldTwig = data__GT_twig_val(old);
+    const initialFrame = format_patch_frame([{ __enum: 'recollect.edn-diff/TwigChange', tag: 'replace', fields: [storeTwig] }]);
+    const incrementalFrame = format_patch_frame(diff_twig_val(oldTwig, storeTwig));
+    console.log(JSON.stringify([format_twig_val(storeTwig), initialFrame, format_twig_val(oldTwig), incrementalFrame]));
   `;
   // Use the real wire format between independently generated runtime graphs.
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', script, c.format_cirru_edn(input)], {
@@ -406,9 +423,17 @@ function storeFixture(route, loggedIn = true) {
     encoding: 'utf8',
     timeout: 10000,
   });
-  const [store, initial, old, incremental] = c.listToArray(parse(output));
-  assert.ok(c._$n__$e_(patch_twig(null, decode_changes(initial)), store), 'initial wire patch');
-  assert.ok(c._$n__$e_(patch_twig(old, decode_changes(incremental)), store), 'incremental wire patch');
+  const [storeText, initial, oldText, incremental] = JSON.parse(output);
+  const storeTwigParsed = parse_twig_val(storeText);
+  assert.equal(storeTwigParsed.tag, 'ok');
+  const store = twig_val__GT_data(storeTwigParsed.fields[0]);
+  const oldTwigParsed = parse_twig_val(oldText);
+  assert.equal(oldTwigParsed.tag, 'ok');
+  const nilTwig = { __enum: 'recollect.edn-diff/TwigVal', tag: 'nil', fields: [] };
+  const patchedInitial = twig_val__GT_data(patch_twig_val(nilTwig, decode_changes(initial)));
+  assert.ok(c._$n__$e_(patchedInitial, store), 'initial wire patch');
+  const patchedIncremental = twig_val__GT_data(patch_twig_val(oldTwigParsed.fields[0], decode_changes(incremental)));
+  assert.ok(c._$n__$e_(patchedIncremental, store), 'incremental wire patch');
   return store;
 }
 
@@ -418,7 +443,7 @@ test('offline reconnect dispatches the zero-payload connection Enum', () => {
     const optional = read(child, 'node');
     if (!c.option_$o_some_$q_(optional)) return false;
     const value = part(c.option_$o_unwrap(optional), 1);
-    return value.fields.some(tag => tag.value === 'attrs') && attr(value, 'inner-text') === 'No connection...';
+    return value.__struct === 'respo.schema/Element' && attr(value, 'inner-text') === 'No connection...';
   }));
   assert.ok(target);
   const calls = [];
@@ -444,7 +469,7 @@ test('actual authenticated server projections render all routes and preserve unk
   for (const route of ['home', 'workflows', 'history', 'profile', 'process', 'unknown']) {
     const futureTag = c.init_tags(['future']).future;
     const future = parse('[] |保留扩展 7');
-    const wire = c.assoc(storeFixture(route), futureTag, future);
+    const wire = mapAssoc(storeFixture(route), futureTag, future);
     const nodes = elements(comp_container(parse('{}'), wire));
     const texts = nodes.map(node => attr(node, 'inner-text'));
     assert.ok(texts.includes('Me'), route);
