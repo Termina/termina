@@ -142,12 +142,12 @@ test('command editor preserves legacy draft values, edits each field and submits
   const state = parse('{} (:title |合成🐈) (:code |never-run) (:path |./sandbox)');
   const states = c.parse_cirru_edn('{} (:cursor $ [] :editor |command 7) (:data $ {} (:title |合成🐈) (:code |never-run) (:path |./sandbox))');
   assert.throws(
-    () => comp_command_editor(parse('{} (:cursor $ [] true)'), parse(':: :none'), () => {}),
+    () => comp_command_editor(parse('{} (:cursor $ [] true)'), c.nil__GT_option(null), () => {}),
     /decode-map-as/,
   );
   const calls = [], submissions = [];
   const dispatch = (...args) => calls.push(args);
-  const nodes = elements(comp_command_editor(states, parse(':: :none'), (...args) => submissions.push(args)));
+  const nodes = elements(comp_command_editor(states, c.nil__GT_option(null), (...args) => submissions.push(args)));
   const inputs = nodes.filter(node => tagName(read(node, 'name')) === 'input');
   assert.deepEqual(values(inputs), ['合成🐈', 'never-run', './sandbox']);
   for (const [index, field] of ['title', 'code', 'path'].entries()) {
@@ -365,7 +365,7 @@ test('workflow list restores a nil focus, then preserves typed selection across 
 
 test('workflow editor preserves create/edit payloads and calls close with dispatch', () => {
   const states = parse('{} (:cursor $ [] :editor) (:data nil)');
-  for (const [base, expectedTag] of [[parse(':: :none'), 'workflow/create'], [parse(':: :some $ {} (:id |w1) (:name |Alpha) (:base-dir |/synthetic/alpha)'), 'workflow/edit']]) {
+  for (const [base, expectedTag] of [[c.nil__GT_option(null), 'workflow/create'], [c.nil__GT_option(parse('{} (:id |w1) (:name |Alpha) (:base-dir |/synthetic/alpha)')), 'workflow/edit']]) {
     const calls = [], closes = [];
     const dispatch = (...args) => calls.push(args);
     const nodes = elements(comp_workflow_editor(states, base, (...args) => closes.push(args)));
